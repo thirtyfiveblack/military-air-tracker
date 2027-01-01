@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Military Air Tracker",
+        "data": {
+          "provider": "Data source",
+          "api_key": "API key (required for ADS-B Exchange)",
+          "interval_minutes": "Poll every (minutes)",
+          "squawks": "Squawk codes to watch",
+          "callsigns": "Callsigns to watch",
+          "daily_request_limit": "Daily request limit (optional)",
+          "notify_action": "Send alerts to"
+        },
+        "data_description": {
+          "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
+          "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
+          "notify_action": "Optional, for example your phone's notify action."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The data source did not answer correctly. Check the key and try again.",
+      "key_required": "ADS-B Exchange needs a RapidAPI key."
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Military Air Tracker",
+        "data": {
+          "provider": "Data source",
+          "api_key": "API key (required for ADS-B Exchange)",
+          "interval_minutes": "Poll every (minutes)",
+          "squawks": "Squawk codes to watch",
+          "callsigns": "Callsigns to watch",
+          "daily_request_limit": "Daily request limit (optional)",
+          "notify_action": "Send alerts to"
+        },
+        "data_description": {
+          "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
+          "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
+          "notify_action": "Optional, for example your phone's notify action."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The data source did not answer correctly. Check the key and try again.",
+      "key_required": "ADS-B Exchange needs a RapidAPI key."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "airborne": {
+        "name": "Airborne"
+      },
+      "unique_today": {
+        "name": "Unique today"
+      }
+    },
+    "binary_sensor": {
+      "hijack": {
+        "name": "Hijack squawk"
+      },
+      "radio_failure": {
+        "name": "Radio failure squawk"
+      },
+      "emergency": {
+        "name": "Emergency squawk"
+      },
+      "callsign": {
+        "name": "Watched callsign"
+      }
+    }
+  }
+}

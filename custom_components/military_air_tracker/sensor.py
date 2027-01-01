@@ -1,0 +1,60 @@
+"""Count sensors."""
+
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+
+from .countries import NAMES
+from .entity import TrackerEntity
+
+
+async def async_setup_entry(hass, entry, async_add_entities) -> None:
+    async_add_entities([AirborneSensor(entry.runtime_data, "airborne"),
+                        UniqueSensor(entry.runtime_data, "unique_today")])
+
+
+def _countries(counter) -> list[dict]:
+    return [{"code": k, "name": NAMES.get(k, "Unknown"), "count": v,
+             "statistic": f"military_air_tracker:country_{k.lower()}"}
+            for k, v in counter.most_common()]
+
+
+def _types(counter) -> list[dict]:
+    from .coordinator import _slug
+
+    return [{"code": k, "count": v, "statistic": f"military_air_tracker:type_{_slug(k)}"}
+            for k, v in counter.most_common()]
+
+
+class CountSensor(TrackerEntity, SensorEntity):
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "aircraft"
+    _attr_icon = "mdi:airplane"
+
+
+class AirborneSensor(CountSensor):
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.data["airborne"]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        data = self.coordinator.data
+        return {
+            "mat_role": "airborne",
+            "on_ground": data["on_ground"],
+            "by_country": _countries(data["countries"]),
+            "by_type": _types(data["types"]),
+            "poll_minutes": self.coordinator.interval_minutes,
+            "last_update": data["updated"].isoformat(),
+        }
+
+
+class UniqueSensor(CountSensor):
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.data["unique_today"]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        data = self.coordinator.data
+        return {"mat_role": "unique", "by_country": _countries(data["unique_countries"]),
+                "by_type": _types(data["unique_types"])}
