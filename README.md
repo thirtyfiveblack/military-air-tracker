@@ -28,6 +28,8 @@ The interval is stretched automatically to fit a daily limit.
 
 ## What you get
 
+- Dashboard card with country flags (from flagcdn.com), Wikipedia lookups for aircraft types, and a map of flagged aircraft
+
 - `sensor.military_air_tracker_airborne` and `..._unique_today`, with per-country and per-type lists
 - Safety binary sensors for each watched squawk and for watched callsigns
 - Event `military_air_tracker_alert` once per new match (kind, hex, callsign, type, country, squawk, position, url)

@@ -5,7 +5,7 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from .const import PROVIDERS
 from .entity import TrackerEntity
 
-FIELDS = ("kind", "hex", "callsign", "registration", "type", "country", "squawk",
+FIELDS = ("kind", "hex", "callsign", "registration", "type", "description", "country", "squawk",
           "military", "lat", "lon", "altitude", "first_seen", "url")
 SQUAWK_FOR = {"hijack": "7500", "radio_failure": "7600", "emergency": "7700"}
 

@@ -37,6 +37,16 @@ class ApiError(Exception):
     """A request failed."""
 
 
+async def _throttle(hass: HomeAssistant) -> None:
+    """Space out all requests, including the setup check and the first poll."""
+    state = hass.data.setdefault(f"{DOMAIN}_throttle", {"lock": asyncio.Lock(), "last": 0.0})
+    async with state["lock"]:
+        wait = state["last"] + REQUEST_SPACING - hass.loop.time()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        state["last"] = hass.loop.time()
+
+
 async def fetch(hass: HomeAssistant, provider: str, api_key: str, path: str) -> list[dict]:
     """GET one v2 endpoint and return its aircraft list."""
     info = PROVIDERS[provider]
@@ -47,6 +57,7 @@ async def fetch(hass: HomeAssistant, provider: str, api_key: str, path: str) -> 
     elif provider == "adsblol" and api_key:
         headers["x-api-key"] = api_key
     # RapidAPI paths are conventionally slash-terminated.
+    await _throttle(hass)
     url = f"{info['base']}/{path}" + ("/" if provider == "adsbx" else "")
     try:
         async with async_get_clientsession(hass).get(
@@ -95,6 +106,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.day: str | None = None
         self.seen_today: dict[str, list[str]] = {}  # hex: [country, type]
         self.alerts: dict[str, dict] = {}
+        self.type_names: dict[str, str] = {}
         self._results: dict[str, list[dict]] = {}  # last good response per watch path
         self._result_times: dict[str, datetime] = {}
 
@@ -105,11 +117,13 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.day = data.get("day")
         self.seen_today = data.get("seen_today", {})
         self.alerts = data.get("alerts", {})
+        self.type_names = data.get("type_names", {})
 
     async def async_save(self) -> None:
         await self.store.async_save({
             "bucket": self.bucket.as_dict(), "known": sorted(self.known), "day": self.day,
             "seen_today": self.seen_today, "alerts": self.alerts,
+            "type_names": self.type_names,
         })
 
     async def _fetch(self, path: str) -> list[dict]:
@@ -123,7 +137,6 @@ class Coordinator(DataUpdateCoordinator[dict]):
 
         failed = []
         for path in self.paths[1:]:
-            await asyncio.sleep(REQUEST_SPACING)
             try:
                 self._results[path] = [parse(a) for a in await self._fetch(path)]
                 self._result_times[path] = dt_util.utcnow()
@@ -136,6 +149,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
                     self._results.pop(path, None)  # too old to trust: report unknown
 
         now = dt_util.utcnow()
+        self.type_names |= {a["type"]: a["description"] for a in military if a["description"]}
         self._record(now, military)
         alerts = self._update_alerts(now, military, failed)
         await self.async_save()

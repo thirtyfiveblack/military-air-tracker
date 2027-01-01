@@ -21,7 +21,7 @@ MIL = [
     {"hex": "43c000", "t": "A400", "dbFlags": 1, "alt_baro": "ground"},
     {"hex": "43c001", "t": "A400", "dbFlags": 1, "alt_baro": 10000, "seen": 500},
 ]
-HIJACK = [{"hex": "400001", "flight": "BAW1", "t": "B772", "squawk": "7500", "alt_baro": 35000}]
+HIJACK = [{"hex": "400001", "flight": "BAW1", "t": "B772", "squawk": "7500", "alt_baro": 35000, "lat": 51.5, "lon": -0.1}]
 
 
 class Source:
@@ -79,6 +79,10 @@ async def test_end_to_end(source, hass: HomeAssistant):
     assert sorted(e.data["kind"] for e in events) == ["callsign", "hijack"]
     assert len(calls) == 2
 
+    markers = hass.states.async_all("geo_location")
+    assert [(m.attributes["source"], m.attributes["latitude"], m.attributes["kind"]) for m in markers] == [
+        (DOMAIN, 51.5, "hijack")]
+
     await async_wait_recording_done(hass)
     stats = await hass.async_add_executor_job(
         statistics_during_period, hass, dt_util.utcnow().replace(minute=0, second=0, microsecond=0),
@@ -107,6 +111,12 @@ async def test_end_to_end(source, hass: HomeAssistant):
     await hass.async_block_till_done()
     assert hass.states.get("sensor.military_air_tracker_airborne").state == "unavailable"
 
+    # Markers disappear once the squawk clears.
+    source.data["sqk/7500"] = []
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.async_all("geo_location") == []
+
     # Clearing callsigns in options sticks.
     source.fail = set()
     flow = await hass.config_entries.options.async_init(entry.entry_id)
@@ -127,3 +137,11 @@ async def test_limits_and_unchecked_squawk(source, hass: HomeAssistant):
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert entry.runtime_data.interval_minutes == 18
     assert hass.states.get("binary_sensor.military_air_tracker_hijack_squawk").state == "unknown"
+
+
+async def test_requests_are_spaced(hass: HomeAssistant):
+    start = hass.loop.time()
+    with patch.object(co, "REQUEST_SPACING", 0.2):
+        await co._throttle(hass)
+        await co._throttle(hass)
+    assert hass.loop.time() - start >= 0.19

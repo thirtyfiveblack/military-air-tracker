@@ -17,10 +17,10 @@ def _countries(counter) -> list[dict]:
             for k, v in counter.most_common()]
 
 
-def _types(counter) -> list[dict]:
+def _types(counter, names) -> list[dict]:
     from .coordinator import _slug
 
-    return [{"code": k, "count": v, "statistic": f"military_air_tracker:type_{_slug(k)}"}
+    return [{"code": k, "name": names.get(k, ""), "count": v, "statistic": f"military_air_tracker:type_{_slug(k)}"}
             for k, v in counter.most_common()]
 
 
@@ -42,7 +42,7 @@ class AirborneSensor(CountSensor):
             "mat_role": "airborne",
             "on_ground": data["on_ground"],
             "by_country": _countries(data["countries"]),
-            "by_type": _types(data["types"]),
+            "by_type": _types(data["types"], self.coordinator.type_names),
             "poll_minutes": self.coordinator.interval_minutes,
             "last_update": data["updated"].isoformat(),
         }
@@ -57,4 +57,4 @@ class UniqueSensor(CountSensor):
     def extra_state_attributes(self) -> dict:
         data = self.coordinator.data
         return {"mat_role": "unique", "by_country": _countries(data["unique_countries"]),
-                "by_type": _types(data["unique_types"])}
+                "by_type": _types(data["unique_types"], self.coordinator.type_names)}
