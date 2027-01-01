@@ -12,7 +12,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_INTERVAL, CONF_NOTIFY, CONF_PROVIDER,
-    CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN, PROVIDERS,
+    CONF_REGISTRATIONS, CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN, PROVIDERS,
 )
 from .coordinator import ApiError, fetch
 
@@ -33,6 +33,7 @@ def _schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
             vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
         vol.Optional(CONF_SQUAWKS, description=suggested(CONF_SQUAWKS, DEFAULT_SQUAWKS)): str,
         vol.Optional(CONF_CALLSIGNS, description=suggested(CONF_CALLSIGNS)): str,
+        vol.Optional(CONF_REGISTRATIONS, description=suggested(CONF_REGISTRATIONS)): str,
         vol.Optional(CONF_DAILY_LIMIT, description=suggested(CONF_DAILY_LIMIT, None)):
             vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional(CONF_NOTIFY, description=suggested(CONF_NOTIFY)):
@@ -77,7 +78,7 @@ class TrackerOptionsFlow(OptionsFlow):
                 errors["base"] = error
             else:
                 # Blank fields must override the original setup values.
-                blank = {CONF_API_KEY: "", CONF_SQUAWKS: "", CONF_CALLSIGNS: "", CONF_NOTIFY: ""}
+                blank = {CONF_API_KEY: "", CONF_SQUAWKS: "", CONF_CALLSIGNS: "", CONF_REGISTRATIONS: "", CONF_NOTIFY: ""}
                 return self.async_create_entry(data=blank | user_input)
         current = user_input or dict(self.config_entry.options or self.config_entry.data)
         return self.async_show_form(

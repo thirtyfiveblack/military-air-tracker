@@ -11,6 +11,24 @@ const typeLink = (code, name) => !code || code === "UNKN" ? '<span class="ext"><
   : `<a class="ext" target="_blank" rel="noopener" title="Look up ${esc(name || code)} on Wikipedia"
       href="https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(name || `${code} aircraft`)}">&#8599;</a>`;
 
+// A built-in HA map card for one marker source, hidden while it has no markers.
+async function showMap(card, source, title) {
+  const seen = Object.values(card._hass.states).some((s) => s.attributes.source === source);
+  card._mapBox.style.display = seen ? "block" : "none";
+  if (!seen) return;
+  if (!card._map) {
+    card._map = window.loadCardHelpers().then((helpers) => {
+      const map = helpers.createCardElement({
+        type: "map", title, geo_location_sources: [source], auto_fit: true, default_zoom: 3,
+      });
+      map.style.cssText = "display:block;margin-top:8px";
+      card._mapBox.appendChild(map);
+      return map;
+    });
+  }
+  (await card._map).hass = card._hass;
+}
+
 class MilitaryAirCard extends HTMLElement {
   setConfig(config) {
     this._config = { top: 10, ...config };
@@ -44,26 +62,14 @@ class MilitaryAirCard extends HTMLElement {
     if (key === this._key) return;
     this._key = key;
     this._air = air;
-    this._alerts = alerts.flatMap((s) => s.attributes.aircraft || []);
+    // Watch-list matches belong on the tracked aircraft card.
+    this._alerts = alerts.flatMap((s) => s.attributes.aircraft || [])
+      .filter((x) => x.kind !== "callsign" && x.kind !== "registration");
     this._load();
   }
 
-  async _updateMap() {
-    const flagged = Object.values(this._hass.states).some((s) => s.attributes.source === DOMAIN);
-    this._mapBox.style.display = flagged ? "block" : "none";
-    if (!flagged) return;
-    if (!this._map) {
-      this._map = window.loadCardHelpers().then((helpers) => {
-        const map = helpers.createCardElement({
-          type: "map", title: "Flagged aircraft", geo_location_sources: [DOMAIN],
-          auto_fit: true, default_zoom: 3,
-        });
-        map.style.cssText = "display:block;margin-top:8px";
-        this._mapBox.appendChild(map);
-        return map;
-      });
-    }
-    (await this._map).hass = this._hass;
+  _updateMap() {
+    showMap(this, DOMAIN, "Flagged squawks");
   }
 
   async _load() {
@@ -146,5 +152,72 @@ if (!customElements.get("military-air-card")) {
   (window.customCards = window.customCards || []).push({
     type: "military-air-card", name: "Military Air Tracker",
     description: "Military aircraft by country and type, with alerts",
+  });
+}
+
+const STATUS = { airborne: "Airborne", ground: "On ground", not_seen: "Not seen", unknown: "Not checked" };
+
+class TrackedAircraftCard extends HTMLElement {
+  setConfig() {
+    if (this.shadowRoot) return;
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = '<div id="body"></div><div id="map"></div>';
+    this._body = this.shadowRoot.querySelector("#body");
+    this._mapBox = this.shadowRoot.querySelector("#map");
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    showMap(this, `${DOMAIN}_tracked`, "Tracked aircraft");
+    const sensor = Object.values(hass.states).find((s) => s.attributes.mat_role === "tracked");
+    const key = sensor ? sensor.last_updated : "none";
+    if (key === this._key) return;
+    this._key = key;
+    this._render(sensor);
+  }
+
+  _row(x) {
+    const live = x.status === "airborne" || x.status === "ground";
+    const name = [x.registration, x.callsign].filter(Boolean).join(" / ") || x.pattern;
+    const details = [
+      typeof x.altitude === "number" && `${x.altitude.toLocaleString()} ft`,
+      typeof x.speed === "number" && `${Math.round(x.speed)} kt`,
+      x.squawk && `squawk ${x.squawk}`,
+    ].filter(Boolean).join(" \u00b7 ");
+    const seen = x.last_seen && !live ? `Last seen ${new Date(x.last_seen).toLocaleString()}` : "";
+    const note = x.wildcard && !live ? "Pattern: military and watched squawks only" : "";
+    return `<div class="item">${flag(x.country)}
+      <div class="main"><div>${live ? `<a href="${esc(x.url)}" target="_blank" rel="noopener"><b>${esc(name)}</b></a>`
+        : `<b>${esc(name)}</b>`} <span class="dim">${esc(x.description || x.type || "")}</span> ${
+        typeLink(x.type, x.description)}</div>
+      <div class="dim">${esc(live ? details : seen || note)}</div></div>
+      <span class="chip ${esc(x.status)}">${STATUS[x.status] || ""}</span></div>`;
+  }
+
+  _render(sensor) {
+    const entries = sensor?.attributes.entries || [];
+    const order = ["airborne", "ground", "unknown", "not_seen"];
+    const rows = [...entries].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+      .map((x) => this._row(x)).join("");
+    this._body.innerHTML = `<style>
+      ha-card{padding:16px} h2{margin:0 0 8px;font-weight:500}
+      .dim{color:var(--secondary-text-color);font-size:.85em}
+      .item{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--divider-color)}
+      .main{flex:1;min-width:0} a{color:inherit} a.ext{text-decoration:none;color:var(--primary-color)}
+      .flag{width:22px;height:auto;flex:none}
+      .chip{border-radius:12px;padding:2px 8px;font-size:.8em;white-space:nowrap;border:1px solid var(--divider-color)}
+      .chip.airborne{background:var(--primary-color);color:var(--text-primary-color);border-color:transparent}
+    </style><ha-card><h2>Tracked aircraft</h2>${rows ||
+      '<p class="dim">Add callsigns or registrations under Military Air Tracker \u2192 Configure.</p>'}</ha-card>`;
+  }
+
+  getCardSize() { return 6; }
+}
+
+if (!customElements.get("tracked-aircraft-card")) {
+  customElements.define("tracked-aircraft-card", TrackedAircraftCard);
+  (window.customCards = window.customCards || []).push({
+    type: "tracked-aircraft-card", name: "Tracked Aircraft",
+    description: "Aircraft you watch by registration or callsign",
   });
 }

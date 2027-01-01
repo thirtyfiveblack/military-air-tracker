@@ -23,11 +23,11 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ALERT_EXPIRY_SECONDS, CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_INTERVAL,
-    CONF_NOTIFY, CONF_PROVIDER, CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN,
-    EVENT_ALERT, PROVIDERS,
+    CONF_NOTIFY, CONF_PROVIDER, CONF_REGISTRATIONS, CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN,
+    EVENT_ALERT, PROVIDERS, WATCH_KINDS,
 )
 from .countries import NAMES
-from .model import HourBucket, airborne_counts, find_alerts, parse, split_list, usable
+from .model import HourBucket, airborne_counts, find_alerts, matches, parse, split_list, usable
 
 _LOGGER = logging.getLogger(__name__)
 REQUEST_SPACING = 1.1  # free providers allow about one request a second
@@ -87,12 +87,15 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.squawks = [s for s in split_list(cfg.get(CONF_SQUAWKS, DEFAULT_SQUAWKS))
                         if re.fullmatch(r"[0-7]{4}", s)]
         self.callsigns = split_list(cfg.get(CONF_CALLSIGNS))
+        self.registrations = split_list(cfg.get(CONF_REGISTRATIONS))
         self.notify = cfg.get(CONF_NOTIFY, "")
         # Exact callsigns are searched worldwide; wildcards only match aircraft already fetched.
         exact = [c for c in self.callsigns if re.fullmatch(r"[A-Z0-9]+", c)]
         squawk_path = PROVIDERS[self.provider]["squawk"]
         self.paths = ["mil"] + [f"{squawk_path}/{s}" for s in self.squawks] + [
-            f"callsign/{quote(c)}" for c in exact]
+            f"callsign/{quote(c)}" for c in exact] + [
+            f"{PROVIDERS[self.provider]['reg']}/{quote(r)}" for r in self.registrations
+            if re.fullmatch(r"[A-Z0-9-]+", r)]
         limit = cfg.get(CONF_DAILY_LIMIT, PROVIDERS[self.provider]["daily_limit"])
         minutes = cfg.get(CONF_INTERVAL, DEFAULT_INTERVAL)
         if limit:
@@ -107,6 +110,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.seen_today: dict[str, list[str]] = {}  # hex: [country, type]
         self.alerts: dict[str, dict] = {}
         self.type_names: dict[str, str] = {}
+        self.last_seen: dict[str, dict] = {}  # "by:pattern": last matching aircraft
         self._results: dict[str, list[dict]] = {}  # last good response per watch path
         self._result_times: dict[str, datetime] = {}
 
@@ -118,12 +122,13 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.seen_today = data.get("seen_today", {})
         self.alerts = data.get("alerts", {})
         self.type_names = data.get("type_names", {})
+        self.last_seen = data.get("last_seen", {})
 
     async def async_save(self) -> None:
         await self.store.async_save({
             "bucket": self.bucket.as_dict(), "known": sorted(self.known), "day": self.day,
             "seen_today": self.seen_today, "alerts": self.alerts,
-            "type_names": self.type_names,
+            "type_names": self.type_names, "last_seen": self.last_seen,
         })
 
     async def _fetch(self, path: str) -> list[dict]:
@@ -152,6 +157,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.type_names |= {a["type"]: a["description"] for a in military if a["description"]}
         self._record(now, military)
         alerts = self._update_alerts(now, military, failed)
+        tracked = self._tracked(now, military)
         await self.async_save()
 
         countries, types = airborne_counts(military)
@@ -164,6 +170,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
             "unique_countries": Counter(v[0] for v in self.seen_today.values()),
             "unique_types": Counter(v[1] for v in self.seen_today.values()),
             "alerts": alerts,
+            "tracked": tracked,
             "failed": failed,
             "checked": {p for p in self.paths[1:] if p in self._results},
             "updated": now,
@@ -196,12 +203,44 @@ class Coordinator(DataUpdateCoordinator[dict]):
                 "has_sum": False,
             }, [{"start": start, **row}])
 
-    def _update_alerts(self, now: datetime, military: list[dict], failed: list[str]) -> list[dict]:
+    def _merged(self, military: list[dict]) -> list[dict]:
         by_hex = {a["hex"]: a for a in military}
         for results in self._results.values():
             for a in results:
                 by_hex.setdefault(a["hex"], a)
-        current = find_alerts(list(by_hex.values()), self.squawks, self.callsigns)
+        return list(by_hex.values())
+
+    def _tracked(self, now: datetime, military: list[dict]) -> list[dict]:
+        """One row per watched aircraft that is seen, else one row per pattern."""
+        aircraft = self._merged(military)
+        rows, keys = [], set()
+        for by, patterns, path in (
+            ("callsign", self.callsigns, "callsign"),
+            ("registration", self.registrations, PROVIDERS[self.provider]["reg"]),
+        ):
+            for pattern in patterns:
+                key = f"{by}:{pattern}"
+                keys.add(key)
+                base = {"pattern": pattern, "by": by,
+                        "wildcard": any(c in pattern for c in "*?[")}
+                found = [a for a in aircraft if matches(a, by, pattern)]
+                for a in found[:25]:
+                    row = {**base, **a, "status": "ground" if a["on_ground"] else "airborne",
+                           "last_seen": now.isoformat(),
+                           "url": PROVIDERS[self.provider]["map"] + a["hex"]}
+                    rows.append(row)
+                    self.last_seen[key] = row
+                if found:
+                    continue
+                query = f"{path}/{quote(pattern)}"
+                status = "unknown" if query in self.paths and query not in self._results else "not_seen"
+                rows.append({**self.last_seen.get(key, {}), **base, "status": status})
+        self.last_seen = {k: v for k, v in self.last_seen.items() if k in keys}
+        return rows
+
+    def _update_alerts(self, now: datetime, military: list[dict], failed: list[str]) -> list[dict]:
+        current = find_alerts(
+            self._merged(military), self.squawks, self.callsigns, self.registrations)
         stamp = now.timestamp()
         for key, alert in current.items():
             previous = self.alerts.get(key)
@@ -209,7 +248,11 @@ class Coordinator(DataUpdateCoordinator[dict]):
             alert["last_seen"] = stamp
             alert["url"] = PROVIDERS[self.provider]["map"] + alert["hex"]
             self.alerts[key] = alert
-            if not previous:
+            # One notification when an aircraft matches both watch lists.
+            duplicate = alert["kind"] in WATCH_KINDS and any(
+                k != key and v["hex"] == alert["hex"] and v["kind"] in WATCH_KINDS
+                for k, v in self.alerts.items())
+            if not previous and not duplicate:
                 self._announce(alert)
         expiry = max(ALERT_EXPIRY_SECONDS, self.interval_minutes * 150)
         self.alerts = {k: v for k, v in self.alerts.items()

@@ -1,40 +1,41 @@
-"""Map markers for flagged aircraft. They exist only while the alert is active."""
+"""Map markers for flagged squawks and tracked aircraft, only while they are seen."""
 
 from homeassistant.components.geo_location import GeolocationEvent
 from homeassistant.core import callback
 
-from .const import DOMAIN
+from .const import DOMAIN, TRACKED_SOURCE, WATCH_KINDS
 
 MAX_MARKERS = 50
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     coordinator = entry.runtime_data
-    markers: dict[str, AircraftMarker] = {}
+    markers: dict[tuple[str, str], AircraftMarker] = {}
 
     @callback
     def sync() -> None:
-        if not coordinator.last_update_success:
-            current = {}
-        else:
-            # Squawk alerts first, so a broad callsign pattern cannot crowd them out.
-            alerts = sorted(coordinator.data["alerts"], key=lambda a: a["kind"] == "callsign")
-            current = {}
-            for alert in alerts:
-                if alert["active"] and alert["lat"] is not None and alert["lon"] is not None:
+        current: dict[tuple[str, str], dict] = {}
+        if coordinator.last_update_success:
+            data = coordinator.data
+            flagged = [(DOMAIN, x) for x in data["alerts"]
+                       if x["active"] and x["kind"] not in WATCH_KINDS]
+            tracked = [(TRACKED_SOURCE, x) for x in data["tracked"]
+                       if x["status"] in ("airborne", "ground")]
+            for source, aircraft in flagged + tracked:
+                if aircraft["lat"] is not None and aircraft["lon"] is not None:
                     if len(current) < MAX_MARKERS:
-                        current.setdefault(alert["hex"], alert)
-        for hex_id in list(markers):
-            if hex_id not in current:
-                hass.async_create_task(markers.pop(hex_id).async_remove(force_remove=True))
+                        current.setdefault((source, aircraft["hex"]), aircraft)
+        for key in list(markers):
+            if key not in current:
+                hass.async_create_task(markers.pop(key).async_remove(force_remove=True))
         new = []
-        for hex_id, alert in current.items():
-            if hex_id in markers:
-                markers[hex_id].set_alert(alert)
-                markers[hex_id].async_write_ha_state()
+        for key, alert in current.items():
+            if key in markers:
+                markers[key].set_alert(alert)
+                markers[key].async_write_ha_state()
             else:
-                markers[hex_id] = AircraftMarker(alert)
-                new.append(markers[hex_id])
+                markers[key] = AircraftMarker(key[0], alert)
+                new.append(markers[key])
         if new:
             async_add_entities(new)
 
@@ -47,7 +48,8 @@ class AircraftMarker(GeolocationEvent):
     _attr_should_poll = False
     _attr_icon = "mdi:airplane-alert"
 
-    def __init__(self, alert: dict) -> None:
+    def __init__(self, source: str, alert: dict) -> None:
+        self._source = source
         self.set_alert(alert)
 
     def set_alert(self, alert: dict) -> None:
@@ -57,7 +59,7 @@ class AircraftMarker(GeolocationEvent):
 
     @property
     def source(self) -> str:
-        return DOMAIN
+        return self._source
 
     @property
     def latitude(self) -> float:

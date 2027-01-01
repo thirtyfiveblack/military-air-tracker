@@ -14,6 +14,10 @@ Home Assistant integration: military aircraft counts by country and type over ti
 Then Settings → Devices & services → Add integration → **Military Air Tracker**.
 On a dashboard, Add card → **Military Air Tracker** (refresh the browser once after setup).
 
+## Tracked aircraft
+
+Enter callsigns or registrations under Configure, then add the **Tracked Aircraft** card. These can be military or civil. Exact values are searched worldwide (one request each per poll); patterns with * only match military and watched-squawk aircraft.
+
 ## Data sources
 
 | Source | Key | Notes |

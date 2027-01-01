@@ -8,7 +8,8 @@ from .entity import TrackerEntity
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     async_add_entities([AirborneSensor(entry.runtime_data, "airborne"),
-                        UniqueSensor(entry.runtime_data, "unique_today")])
+                        UniqueSensor(entry.runtime_data, "unique_today"),
+                        TrackedSensor(entry.runtime_data, "tracked")])
 
 
 def _countries(counter) -> list[dict]:
@@ -58,3 +59,19 @@ class UniqueSensor(CountSensor):
         data = self.coordinator.data
         return {"mat_role": "unique", "by_country": _countries(data["unique_countries"]),
                 "by_type": _types(data["unique_types"], self.coordinator.type_names)}
+
+
+class TrackedSensor(CountSensor):
+    """Number of watched aircraft currently seen, military or not."""
+
+    @property
+    def native_value(self) -> int:
+        return len({a["hex"] for a in self.coordinator.data["tracked"]
+                    if a["status"] in ("airborne", "ground")})
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        keys = ("pattern", "by", "wildcard", "status", "hex", "callsign", "registration", "type",
+                "description", "country", "squawk", "altitude", "speed", "last_seen", "url")
+        return {"mat_role": "tracked",
+                "entries": [{k: a.get(k) for k in keys} for a in self.coordinator.data["tracked"][:100]]}

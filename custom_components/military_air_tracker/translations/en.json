@@ -10,12 +10,14 @@
           "squawks": "Squawk codes to watch",
           "callsigns": "Callsigns to watch",
           "daily_request_limit": "Daily request limit (optional)",
-          "notify_action": "Send alerts to"
+          "notify_action": "Send alerts to",
+          "registrations": "Registrations to track"
         },
         "data_description": {
           "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
           "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
-          "notify_action": "Optional, for example your phone's notify action."
+          "notify_action": "Optional, for example your phone's notify action.",
+          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft."
         }
       }
     },
@@ -38,12 +40,14 @@
           "squawks": "Squawk codes to watch",
           "callsigns": "Callsigns to watch",
           "daily_request_limit": "Daily request limit (optional)",
-          "notify_action": "Send alerts to"
+          "notify_action": "Send alerts to",
+          "registrations": "Registrations to track"
         },
         "data_description": {
           "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
           "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
-          "notify_action": "Optional, for example your phone's notify action."
+          "notify_action": "Optional, for example your phone's notify action.",
+          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft."
         }
       }
     },
@@ -59,6 +63,9 @@
       },
       "unique_today": {
         "name": "Unique today"
+      },
+      "tracked": {
+        "name": "Tracked aircraft"
       }
     },
     "binary_sensor": {
@@ -73,6 +80,9 @@
       },
       "callsign": {
         "name": "Watched callsign"
+      },
+      "registration": {
+        "name": "Watched registration"
       }
     }
   }

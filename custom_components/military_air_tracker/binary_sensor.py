@@ -15,6 +15,8 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
     keys = [k for k, s in SQUAWK_FOR.items() if s in coordinator.squawks]
     if coordinator.callsigns:
         keys.append("callsign")
+    if coordinator.registrations:
+        keys.append("registration")
     async_add_entities(AlertSensor(coordinator, key) for key in keys)
 
 

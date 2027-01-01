@@ -11,7 +11,7 @@ class TrackerEntity(CoordinatorEntity[Coordinator]):
     _attr_has_entity_name = True
     # Lists change every poll; keeping them out of the recorder avoids database bloat.
     _unrecorded_attributes = frozenset(
-        {"by_country", "by_type", "aircraft", "failed_queries", "last_update", "mat_role"})
+        {"by_country", "by_type", "aircraft", "entries", "failed_queries", "last_update", "mat_role"})
 
     def __init__(self, coordinator: Coordinator, key: str) -> None:
         super().__init__(coordinator)

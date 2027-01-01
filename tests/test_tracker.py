@@ -80,8 +80,7 @@ async def test_end_to_end(source, hass: HomeAssistant):
     assert len(calls) == 2
 
     markers = hass.states.async_all("geo_location")
-    assert [(m.attributes["source"], m.attributes["latitude"], m.attributes["kind"]) for m in markers] == [
-        (DOMAIN, 51.5, "hijack")]
+    assert [(m.attributes["source"], m.attributes["latitude"]) for m in markers] == [(DOMAIN, 51.5)]
 
     await async_wait_recording_done(hass)
     stats = await hass.async_add_executor_job(
@@ -145,3 +144,41 @@ async def test_requests_are_spaced(hass: HomeAssistant):
         await co._throttle(hass)
         await co._throttle(hass)
     assert hass.loop.time() - start >= 0.19
+
+
+CIVIL = {"hex": "7c0001", "flight": "QFA1", "r": "VH-OQA", "t": "A388", "alt_baro": 37000,
+         "gs": 480, "lat": -30.0, "lon": 140.0}
+
+
+async def test_tracked_registration(source, hass: HomeAssistant):
+    calls = async_mock_service(hass, "notify", "phone")
+    events = async_capture_events(hass, f"{DOMAIN}_alert")
+    source.data["sqk/7500"] = []
+    source.data["registration/VH-OQA"] = [CIVIL]
+    source.data["callsign/QFA1"] = [CIVIL]
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(flow["flow_id"], {
+        "provider": "adsbfi", "interval_minutes": 5, "callsigns": "qfa1",
+        "registrations": "vh-oqa, VH-ZZZ", "notify_action": "notify.phone"})
+    await hass.async_block_till_done()
+
+    # Civil aircraft never count as military.
+    assert hass.states.get("sensor.military_air_tracker_airborne").state == "3"
+    tracked = hass.states.get("sensor.military_air_tracker_tracked_aircraft")
+    assert tracked.state == "1"
+    assert [(e["pattern"], e["status"]) for e in tracked.attributes["entries"]] == [
+        ("QFA1", "airborne"), ("VH-OQA", "airborne"), ("VH-ZZZ", "not_seen")]
+    assert hass.states.get("binary_sensor.military_air_tracker_watched_registration").state == "on"
+    assert len(calls) == 1 and len(events) == 1  # matched twice, told once
+    markers = hass.states.async_all("geo_location")
+    assert [m.attributes["source"] for m in markers] == [f"{DOMAIN}_tracked"]
+
+    # Landed out of coverage: keeps the last sighting and removes the marker.
+    source.data["registration/VH-OQA"] = []
+    source.data["callsign/QFA1"] = []
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    rows = hass.states.get("sensor.military_air_tracker_tracked_aircraft").attributes["entries"]
+    assert rows[1]["status"] == "not_seen" and rows[1]["type"] == "A388" and rows[1]["last_seen"]
+    assert hass.states.async_all("geo_location") == []

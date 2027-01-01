@@ -33,6 +33,7 @@ def parse(raw: dict) -> dict:
         "military": bool(int(raw.get("dbFlags") or 0) & 1),
         "on_ground": raw.get("alt_baro") == "ground",
         "altitude": raw.get("alt_baro"),
+        "speed": raw.get("gs"),
         "lat": raw.get("lat"),
         "lon": raw.get("lon"),
     }
@@ -54,15 +55,25 @@ def airborne_counts(aircraft: list[dict]) -> tuple[Counter, Counter]:
     return Counter(a["country"] for a in flying), Counter(a["type"] for a in flying)
 
 
-def find_alerts(aircraft: list[dict], squawks: list[str], callsigns: list[str]) -> dict[str, dict]:
+def matches(a: dict, by: str, pattern: str) -> bool:
+    """Match a watch pattern. Registrations ignore hyphens (VH-OJA = VHOJA)."""
+    value = a[by].upper()
+    if by == "registration":
+        value, pattern = value.replace("-", ""), pattern.replace("-", "")
+    return bool(value) and fnmatchcase(value, pattern)
+
+
+def find_alerts(aircraft: list[dict], squawks: list[str], callsigns: list[str],
+                registrations: list[str] = ()) -> dict[str, dict]:
     """Return {"hex|kind": alert}. Military membership is kept on each alert."""
     found: dict[str, dict] = {}
     for a in aircraft:
         kinds = []
         if a["squawk"] in squawks:
             kinds.append(SQUAWK_KINDS.get(a["squawk"], f"squawk_{a['squawk']}"))
-        if a["callsign"] and any(fnmatchcase(a["callsign"], p) for p in callsigns):
-            kinds.append("callsign")
+        for by, patterns in (("callsign", callsigns), ("registration", registrations)):
+            if any(matches(a, by, p) for p in patterns):
+                kinds.append(by)
         for kind in kinds:
             found[f"{a['hex']}|{kind}"] = {**a, "kind": kind}
     return found
