@@ -5,7 +5,8 @@ from homeassistant import config_entries
 from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_capture_events, async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry, async_capture_events, async_mock_service)
 from pytest_homeassistant_custom_component.components.recorder.common import async_wait_recording_done
 
 from custom_components.military_air_tracker import coordinator as co
@@ -182,3 +183,43 @@ async def test_tracked_registration(source, hass: HomeAssistant):
     rows = hass.states.get("sensor.military_air_tracker_tracked_aircraft").attributes["entries"]
     assert rows[1]["status"] == "not_seen" and rows[1]["type"] == "A388" and rows[1]["last_seen"]
     assert hass.states.async_all("geo_location") == []
+
+
+async def test_discord_alerts(source, hass: HomeAssistant):
+    MockConfigEntry(domain="discord", title="Test-Bot").add_to_hass(hass)
+    phone = async_mock_service(hass, "notify", "phone")
+    discord = async_mock_service(hass, "notify", "test_bot")
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    data = {"provider": "adsbfi", "interval_minutes": 5, "squawks": "7500",
+            "notify_action": "notify.phone", "discord_channel": "general"}
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], data)
+    assert result["errors"] == {"base": "bad_channel"}
+    await hass.config_entries.flow.async_configure(
+        flow["flow_id"], data | {"discord_channel": "123456789012345678"})
+    await hass.async_block_till_done()
+    assert len(phone) == 1 and len(discord) == 1
+    sent = discord[0].data
+    assert sent["target"] == ["123456789012345678"]
+    assert sent["data"]["embed"]["title"] == "Hijack: BAW1"
+    assert {"name": "Altitude", "value": "35,000 ft", "inline": True} in sent["data"]["embed"]["fields"]
+
+
+@pytest.mark.parametrize(("statuses", "ok"), [((429, 200), True), ((429, 429), False)])
+async def test_retries_429_once(hass: HomeAssistant, aioclient_mock, statuses, ok):
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+    replies = iter(statuses)
+
+    async def reply(method, url, data):
+        return AiohttpClientMockResponse(
+            method, url, status=next(replies), json={"ac": []}, headers={"Retry-After": "0"})
+
+    url = "https://opendata.adsb.fi/api/v2/mil"
+    aioclient_mock.get(url, side_effect=reply)
+    with patch.object(co, "REQUEST_SPACING", 0):
+        if ok:
+            assert await co.fetch(hass, "adsbfi", "", "mil") == []
+        else:
+            with pytest.raises(co.ApiError):
+                await co.fetch(hass, "adsbfi", "", "mil")
+    assert aioclient_mock.call_count == 2

@@ -11,19 +11,23 @@
           "callsigns": "Callsigns to watch",
           "daily_request_limit": "Daily request limit (optional)",
           "notify_action": "Send alerts to",
-          "registrations": "Registrations to track"
+          "registrations": "Registrations to track",
+          "discord_channel": "Discord channel ID"
         },
         "data_description": {
           "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
           "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
           "notify_action": "Optional, for example your phone's notify action.",
-          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft."
+          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft.",
+          "discord_channel": "Optional, sent as well as the notify action above. In Discord, turn on Developer Mode, right-click the channel and choose Copy Channel ID. Separate several with commas."
         }
       }
     },
     "error": {
       "cannot_connect": "The data source did not answer correctly. Check the key and try again.",
-      "key_required": "ADS-B Exchange needs a RapidAPI key."
+      "key_required": "ADS-B Exchange needs a RapidAPI key.",
+      "bad_channel": "A Discord channel ID is a long number, not the channel name.",
+      "no_discord": "Set up Home Assistant's Discord integration first."
     },
     "abort": {
       "single_instance_allowed": "Already configured."
@@ -41,19 +45,23 @@
           "callsigns": "Callsigns to watch",
           "daily_request_limit": "Daily request limit (optional)",
           "notify_action": "Send alerts to",
-          "registrations": "Registrations to track"
+          "registrations": "Registrations to track",
+          "discord_channel": "Discord channel ID"
         },
         "data_description": {
           "callsigns": "Comma separated. An exact callsign is searched worldwide; one with * (for example RCH*) only matches military and watched-squawk aircraft.",
           "daily_request_limit": "Leave blank for the provider default. The poll interval is stretched to stay within it. 0 means no limit.",
           "notify_action": "Optional, for example your phone's notify action.",
-          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft."
+          "registrations": "Comma separated, as painted on the aircraft (for example VH-OQA). Military or civil. One with * only matches military and watched-squawk aircraft.",
+          "discord_channel": "Optional, sent as well as the notify action above. In Discord, turn on Developer Mode, right-click the channel and choose Copy Channel ID. Separate several with commas."
         }
       }
     },
     "error": {
       "cannot_connect": "The data source did not answer correctly. Check the key and try again.",
-      "key_required": "ADS-B Exchange needs a RapidAPI key."
+      "key_required": "ADS-B Exchange needs a RapidAPI key.",
+      "bad_channel": "A Discord channel ID is a long number, not the channel name.",
+      "no_discord": "Set up Home Assistant's Discord integration first."
     }
   },
   "entity": {

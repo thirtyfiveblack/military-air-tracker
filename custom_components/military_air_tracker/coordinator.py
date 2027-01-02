@@ -22,15 +22,18 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    ALERT_EXPIRY_SECONDS, CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_INTERVAL,
+    ALERT_EXPIRY_SECONDS, CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_DISCORD, CONF_INTERVAL,
     CONF_NOTIFY, CONF_PROVIDER, CONF_REGISTRATIONS, CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN,
     EVENT_ALERT, PROVIDERS, WATCH_KINDS,
 )
 from .countries import NAMES
+from .discord import async_send as async_send_discord
 from .model import HourBucket, airborne_counts, find_alerts, matches, parse, split_list, usable
 
 _LOGGER = logging.getLogger(__name__)
-REQUEST_SPACING = 1.1  # free providers allow about one request a second
+REQUEST_SPACING = 2.0  # stated limit is about 1/s, but 1.1 s still drew HTTP 429
+RETRY_DELAY = 5.0
+MAX_RETRY_DELAY = 30.0
 
 
 class ApiError(Exception):
@@ -57,15 +60,25 @@ async def fetch(hass: HomeAssistant, provider: str, api_key: str, path: str) -> 
     elif provider == "adsblol" and api_key:
         headers["x-api-key"] = api_key
     # RapidAPI paths are conventionally slash-terminated.
-    await _throttle(hass)
     url = f"{info['base']}/{path}" + ("/" if provider == "adsbx" else "")
     try:
-        async with async_get_clientsession(hass).get(
-            url, headers=headers, timeout=aiohttp.ClientTimeout(total=45)
-        ) as response:
-            if response.status != 200:
-                raise ApiError(f"HTTP {response.status} from {path}")
-            body = await response.json(content_type=None)
+        for attempt in (1, 2):
+            await _throttle(hass)
+            async with async_get_clientsession(hass).get(
+                url, headers=headers, timeout=aiohttp.ClientTimeout(total=45)
+            ) as response:
+                if response.status == 200:
+                    body = await response.json(content_type=None)
+                    break
+                if response.status != 429 or attempt == 2:
+                    raise ApiError(f"HTTP {response.status} from {path}")
+                try:
+                    delay = float(response.headers.get("Retry-After", RETRY_DELAY))
+                except ValueError:
+                    delay = RETRY_DELAY
+            if delay > MAX_RETRY_DELAY:
+                raise ApiError(f"HTTP 429 from {path}")
+            await asyncio.sleep(delay)
     except (aiohttp.ClientError, TimeoutError, ValueError) as err:
         raise ApiError(f"{type(err).__name__} from {path}") from err
     aircraft = body.get("ac", body.get("aircraft")) if isinstance(body, dict) else None
@@ -89,6 +102,7 @@ class Coordinator(DataUpdateCoordinator[dict]):
         self.callsigns = split_list(cfg.get(CONF_CALLSIGNS))
         self.registrations = split_list(cfg.get(CONF_REGISTRATIONS))
         self.notify = cfg.get(CONF_NOTIFY, "")
+        self.discord = split_list(cfg.get(CONF_DISCORD))
         # Exact callsigns are searched worldwide; wildcards only match aircraft already fetched.
         exact = [c for c in self.callsigns if re.fullmatch(r"[A-Z0-9]+", c)]
         squawk_path = PROVIDERS[self.provider]["squawk"]
@@ -264,6 +278,9 @@ class Coordinator(DataUpdateCoordinator[dict]):
             "kind", "hex", "callsign", "registration", "type", "country", "squawk",
             "military", "lat", "lon", "altitude", "url")}
         self.hass.bus.async_fire(EVENT_ALERT, data)
+        if self.discord:
+            self.hass.async_create_task(async_send_discord(
+                self.hass, self.discord, alert, NAMES.get(alert["country"], "Unknown")))
         if not self.notify:
             return
         domain, _, service = self.notify.partition(".")

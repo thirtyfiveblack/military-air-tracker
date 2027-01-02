@@ -1,7 +1,7 @@
 """Constants for Military Air Tracker."""
 
 DOMAIN = "military_air_tracker"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 EVENT_ALERT = f"{DOMAIN}_alert"
 
 CONF_PROVIDER = "provider"
@@ -12,6 +12,7 @@ CONF_REGISTRATIONS = "registrations"
 CONF_SQUAWKS = "squawks"
 CONF_DAILY_LIMIT = "daily_request_limit"
 CONF_NOTIFY = "notify_action"
+CONF_DISCORD = "discord_channel"
 
 # daily_limit 0 means the provider states no daily cap.
 PROVIDERS = {

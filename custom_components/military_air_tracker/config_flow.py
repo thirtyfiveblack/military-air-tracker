@@ -11,10 +11,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from .const import (
-    CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_INTERVAL, CONF_NOTIFY, CONF_PROVIDER,
+    CONF_API_KEY, CONF_CALLSIGNS, CONF_DAILY_LIMIT, CONF_DISCORD, CONF_INTERVAL, CONF_NOTIFY, CONF_PROVIDER,
     CONF_REGISTRATIONS, CONF_SQUAWKS, DEFAULT_INTERVAL, DEFAULT_SQUAWKS, DOMAIN, PROVIDERS,
 )
 from .coordinator import ApiError, fetch
+from .discord import discord_actions
+from .model import split_list
 
 
 def _schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
@@ -22,7 +24,7 @@ def _schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
         return {"suggested_value": current.get(key, default)}
 
     notify = [f"notify.{name}" for name in sorted(hass.services.async_services().get("notify", {}))
-              if name != "send_message"]
+              if name != "send_message" and name not in discord_actions(hass)]
     return vol.Schema({
         vol.Required(CONF_PROVIDER, default=current.get(CONF_PROVIDER, "adsbfi")):
             selector.SelectSelector(selector.SelectSelectorConfig(options=[
@@ -38,12 +40,18 @@ def _schema(hass: HomeAssistant, current: dict[str, Any]) -> vol.Schema:
             vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional(CONF_NOTIFY, description=suggested(CONF_NOTIFY)):
             selector.SelectSelector(selector.SelectSelectorConfig(options=notify, custom_value=True)),
+        vol.Optional(CONF_DISCORD, description=suggested(CONF_DISCORD)): str,
     })
 
 
 async def _validate(hass: HomeAssistant, data: dict[str, Any]) -> str | None:
     if data[CONF_PROVIDER] == "adsbx" and not data.get(CONF_API_KEY):
         return "key_required"
+    if channels := split_list(data.get(CONF_DISCORD)):
+        if not all(c.isdigit() and len(c) >= 15 for c in channels):
+            return "bad_channel"
+        if not discord_actions(hass):
+            return "no_discord"
     try:
         await fetch(hass, data[CONF_PROVIDER], data.get(CONF_API_KEY, ""), "mil")
     except ApiError:
@@ -78,7 +86,8 @@ class TrackerOptionsFlow(OptionsFlow):
                 errors["base"] = error
             else:
                 # Blank fields must override the original setup values.
-                blank = {CONF_API_KEY: "", CONF_SQUAWKS: "", CONF_CALLSIGNS: "", CONF_REGISTRATIONS: "", CONF_NOTIFY: ""}
+                blank = {CONF_API_KEY: "", CONF_SQUAWKS: "", CONF_CALLSIGNS: "", CONF_REGISTRATIONS: "", CONF_NOTIFY: "",
+                         CONF_DISCORD: ""}
                 return self.async_create_entry(data=blank | user_input)
         current = user_input or dict(self.config_entry.options or self.config_entry.data)
         return self.async_show_form(

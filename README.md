@@ -18,6 +18,10 @@ On a dashboard, Add card → **Military Air Tracker** (refresh the browser once 
 
 Enter callsigns or registrations under Configure, then add the **Tracked Aircraft** card. These can be military or civil. Exact values are searched worldwide (one request each per poll); patterns with * only match military and watched-squawk aircraft.
 
+## Discord alerts
+
+Set up Home Assistant's Discord integration, then enter a channel ID under Configure. The bot needs permission to post and embed links in that channel. Discord alerts are sent as well as the notify action.
+
 ## Data sources
 
 | Source | Key | Notes |
